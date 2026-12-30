@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>אישור חיבור המוח השני</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f1115;color:#eee;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.card{background:#1a1d24;padding:2rem;border-radius:16px;width:min(92vw,380px);box-shadow:0 10px 40px rgba(0,0,0,.5)}
+h1{font-size:1.3rem;margin:0 0 .5rem}p{color:#aaa;font-size:.95rem}
+label{display:block;margin:1rem 0 .3rem}
+input{width:100%;box-sizing:border-box;padding:.7rem;border-radius:8px;border:1px solid #333;background:#0f1115;color:#eee}
+button{width:100%;margin-top:1.4rem;padding:.8rem;border:0;border-radius:8px;background:#3ecf8e;color:#06281a;font-weight:700;font-size:1rem;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+#status{margin-top:1rem;min-height:1.2em;color:#f88;font-size:.9rem;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main class="card">
+<h1>אישור חיבור המוח השני</h1>
+<p>התחברו כדי לאשר את החיבור (Approve).</p>
+<form id="form">
+<label for="email">Email</label>
+<input id="email" type="email" autocomplete="email" required>
+<label for="password">Password</label>
+<input id="password" type="password" autocomplete="current-password" required>
+<button id="approve" type="submit">Approve</button>
+<div id="status" role="alert"></div>
+</form>
+</main>
+<script>
+const SUPABASE_URL = "https://mxspnovycrtnizojrtxl.supabase.co";
+const APIKEY = "sb_publishable_hM4-T-av08fILQE1T90NAA_ZxIuf6Pe";
+const params = new URLSearchParams(location.search);
+const authorizationId = params.get("authorization_id") || params.get("authorizationId") || "";
+const statusEl = document.getElementById("status");
+const button = document.getElementById("approve");
+if (!authorizationId) statusEl.textContent = "חסר authorization_id בכתובת.";
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  statusEl.textContent = "";
+  if (!authorizationId) { statusEl.textContent = "חסר authorization_id בכתובת."; return; }
+  button.disabled = true;
+  try {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    const tokenRes = await fetch(SUPABASE_URL + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { "apikey": APIKEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    const tokenData = await tokenRes.json().catch(() => ({}));
+    if (!tokenRes.ok || !tokenData.access_token) throw new Error(tokenData.error_description || tokenData.msg || tokenData.message || "ההתחברות נכשלה");
+    const approveRes = await fetch(SUPABASE_URL + "/auth/v1/oauth/authorizations/" + encodeURIComponent(authorizationId) + "/approve", {
+      method: "POST",
+      headers: { "apikey": APIKEY, "Authorization": "Bearer " + tokenData.access_token, "Content-Type": "application/json" },
+      body: "{}"
+    });
+    const approveData = await approveRes.json().catch(() => ({}));
+    if (!approveRes.ok) throw new Error(approveData.error_description || approveData.msg || approveData.message || "האישור נכשל");
+    const redirectUrl = approveData.redirect_url || approveData.redirectUrl;
+    if (!redirectUrl) throw new Error("לא התקבל redirect_url מהשרת");
+    location.href = redirectUrl;
+  } catch (err) {
+    statusEl.textContent = err.message || String(err);
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
