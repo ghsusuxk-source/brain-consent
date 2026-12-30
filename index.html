@@ -11,20 +11,22 @@ h1{font-size:1.3rem;margin:0 0 .5rem}p{color:#aaa;font-size:.95rem}
 label{display:block;margin:1rem 0 .3rem}
 input{width:100%;box-sizing:border-box;padding:.7rem;border-radius:8px;border:1px solid #333;background:#0f1115;color:#eee}
 button{width:100%;margin-top:1.4rem;padding:.8rem;border:0;border-radius:8px;background:#3ecf8e;color:#06281a;font-weight:700;font-size:1rem;cursor:pointer}
+button.secondary{background:#2a2f3a;color:#eee}
 button:disabled{opacity:.6;cursor:wait}
-#status{margin-top:1rem;min-height:1.2em;color:#f88;font-size:.9rem;white-space:pre-wrap}
+#status{margin-top:1rem;min-height:1.2em;color:#9fd8bb;font-size:.9rem;white-space:pre-wrap}
 </style>
 </head>
 <body>
 <main class="card">
 <h1>אישור חיבור המוח השני</h1>
-<p>התחברו כדי לאשר את החיבור (Approve).</p>
+<p>התחברו בקישור למייל (ללא סיסמה) כדי לאשר את החיבור.</p>
 <form id="form">
 <label for="email">Email</label>
-<input id="email" type="email" autocomplete="email" required>
-<label for="password">Password</label>
-<input id="password" type="password" autocomplete="current-password" required>
-<button id="approve" type="submit">Approve</button>
+<input id="email" type="email" autocomplete="email" value="ghsusu.xk@gmail.com" required>
+<button id="magic" type="submit">שלחו לי קישור כניסה למייל</button>
+<label for="password">Password (חלופה)</label>
+<input id="password" type="password" autocomplete="current-password">
+<button id="approve" type="button" class="secondary">Approve with password</button>
 <div id="status" role="alert"></div>
 </form>
 </main>
@@ -34,37 +36,44 @@ const APIKEY = "sb_publishable_hM4-T-av08fILQE1T90NAA_ZxIuf6Pe";
 const params = new URLSearchParams(location.search);
 const authorizationId = params.get("authorization_id") || params.get("authorizationId") || "";
 const statusEl = document.getElementById("status");
-const button = document.getElementById("approve");
-if (!authorizationId) statusEl.textContent = "חסר authorization_id בכתובת.";
-document.getElementById("form").addEventListener("submit", async (e) => {
+async function approve(accessToken){
+  if(!authorizationId){statusEl.textContent="חסר authorization_id בכתובת.";return;}
+  statusEl.textContent="מאשר…";
+  const r = await fetch(SUPABASE_URL+"/auth/v1/oauth/authorizations/"+encodeURIComponent(authorizationId)+"/approve",{method:"POST",headers:{"apikey":APIKEY,"Authorization":"Bearer "+accessToken,"Content-Type":"application/json"},body:"{}"});
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error_description||d.msg||d.message||("Approve failed: "+r.status));
+  const redirectUrl = d.redirect_url||d.redirectUrl;
+  if(!redirectUrl) throw new Error("לא התקבל redirect_url מהשרת");
+  location.href = redirectUrl;
+}
+const hash = new URLSearchParams(location.hash.replace(/^#/,""));
+const hashToken = hash.get("access_token");
+if(hashToken){ approve(hashToken).catch(e=>{statusEl.textContent=e.message;}); }
+else if(!authorizationId){ statusEl.textContent="חסר authorization_id בכתובת."; }
+document.getElementById("form").addEventListener("submit",async(e)=>{
   e.preventDefault();
-  statusEl.textContent = "";
-  if (!authorizationId) { statusEl.textContent = "חסר authorization_id בכתובת."; return; }
-  button.disabled = true;
-  try {
-    const email = document.getElementById("email").value.trim();
-    const password = document.getElementById("password").value;
-    const tokenRes = await fetch(SUPABASE_URL + "/auth/v1/token?grant_type=password", {
-      method: "POST",
-      headers: { "apikey": APIKEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password })
-    });
-    const tokenData = await tokenRes.json().catch(() => ({}));
-    if (!tokenRes.ok || !tokenData.access_token) throw new Error(tokenData.error_description || tokenData.msg || tokenData.message || "ההתחברות נכשלה");
-    const approveRes = await fetch(SUPABASE_URL + "/auth/v1/oauth/authorizations/" + encodeURIComponent(authorizationId) + "/approve", {
-      method: "POST",
-      headers: { "apikey": APIKEY, "Authorization": "Bearer " + tokenData.access_token, "Content-Type": "application/json" },
-      body: "{}"
-    });
-    const approveData = await approveRes.json().catch(() => ({}));
-    if (!approveRes.ok) throw new Error(approveData.error_description || approveData.msg || approveData.message || "האישור נכשל");
-    const redirectUrl = approveData.redirect_url || approveData.redirectUrl;
-    if (!redirectUrl) throw new Error("לא התקבל redirect_url מהשרת");
-    location.href = redirectUrl;
-  } catch (err) {
-    statusEl.textContent = err.message || String(err);
-    button.disabled = false;
-  }
+  const email=document.getElementById("email").value.trim();
+  const btn=document.getElementById("magic"); btn.disabled=true;
+  statusEl.textContent="שולח קישור…";
+  try{
+    const redirectTo = location.origin+location.pathname+"?authorization_id="+encodeURIComponent(authorizationId);
+    const r=await fetch(SUPABASE_URL+"/auth/v1/otp?redirect_to="+encodeURIComponent(redirectTo),{method:"POST",headers:{"apikey":APIKEY,"Content-Type":"application/json"},body:JSON.stringify({email:email,create_user:false})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.error_description||d.msg||d.message||("Send failed: "+r.status));
+    statusEl.textContent="הקישור נשלח למייל. פתחו אותו באותו דפדפן כדי לאשר.";
+  }catch(err){ statusEl.textContent=err.message; }
+  btn.disabled=false;
+});
+document.getElementById("approve").addEventListener("click",async()=>{
+  const email=document.getElementById("email").value.trim();
+  const password=document.getElementById("password").value;
+  statusEl.textContent="";
+  try{
+    const r=await fetch(SUPABASE_URL+"/auth/v1/token?grant_type=password",{method:"POST",headers:{"apikey":APIKEY,"Content-Type":"application/json"},body:JSON.stringify({email:email,password:password})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.access_token) throw new Error(d.error_description||d.msg||"Login failed");
+    await approve(d.access_token);
+  }catch(err){ statusEl.textContent=err.message; }
 });
 </script>
 </body>
